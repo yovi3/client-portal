@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Ban, ChevronDown, ChevronRight, CheckCircle2, Circle, Clock, Copy, Download, FileDown, FileUp } from "lucide-react";
+import { Ban, ChevronDown, ChevronRight, CheckCircle2, Circle, Clock, Copy, Download, FileDown, FileUp, ScanText } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { API_BASE_URL, apiFetch } from "@/lib/api";
+import { useDocumentTemplates } from "@/lib/documentTemplates";
 import { formatDeliveryError } from "@/lib/texting";
+import ReadingDialog from "./ReadingDialog";
+import ReadingStatus from "./ReadingStatus";
 
 // Documents in a conversation (tasks 1.8 to 1.10), as a quiet list: each request or
 // send shows only what it is, who it's from or to, and where it stands. Clicking one
@@ -35,10 +38,17 @@ const EVENT_LABEL = {
   recipient_downloaded: "Downloaded by them",
   extended: "Extended",
   revoked: "Turned off",
+  viewed: "Viewed by staff",
+  read: "Read by AI",
+  read_failed: "AI couldn't read it",
+  confirmed: "Values checked",
 };
+const BEING_READ = ["queued", "reading"];
 
 export default function FileRequestsPanel({ conversationId, refreshKey, contactName }) {
   const [requests, setRequests] = useState(null);
+  const [openReading, setOpenReading] = useState(null);
+  const { reading_on: readingOn, templates } = useDocumentTemplates();
 
   const load = useCallback(async () => {
     const res = await apiFetch(`/conversations/${conversationId}/file-requests`);
@@ -46,6 +56,13 @@ export default function FileRequestsPanel({ conversationId, refreshKey, contactN
   }, [conversationId]);
 
   useEffect(() => { load(); }, [load, refreshKey]);
+
+  // While AI is reading something, look again every few seconds until it's done.
+  useEffect(() => {
+    if (!requests?.some((r) => r.items.some((i) => BEING_READ.includes(i.reading?.status)))) return;
+    const timer = setTimeout(load, 4000);
+    return () => clearTimeout(timer);
+  }, [requests, load]);
 
   if (requests === null) return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
   if (requests.length === 0) {
@@ -56,13 +73,19 @@ export default function FileRequestsPanel({ conversationId, refreshKey, contactN
     );
   }
   return (
-    <ul className="space-y-2 p-3" aria-label="Documents">
-      {requests.map((r) => <RequestCard key={r.id} req={r} contactName={contactName} onChanged={load} />)}
-    </ul>
+    <>
+      <ul className="space-y-2 p-3" aria-label="Documents">
+        {requests.map((r) => (
+          <RequestCard key={r.id} req={r} contactName={contactName} onChanged={load}
+            templates={templates} readingOn={readingOn} onOpenReading={setOpenReading} />
+        ))}
+      </ul>
+      <ReadingDialog readingId={openReading} readingOn={readingOn} onClose={() => setOpenReading(null)} onChanged={load} />
+    </>
   );
 }
 
-function RequestCard({ req, contactName, onChanged }) {
+function RequestCard({ req, contactName, onChanged, templates, readingOn, onOpenReading }) {
   const [open, setOpen] = useState(false);
   const [showTrail, setShowTrail] = useState(false);
   const sent = req.direction === "send";
@@ -71,6 +94,7 @@ function RequestCard({ req, contactName, onChanged }) {
   const what = sent ? req.files.map((f) => f.original_name) : req.items.map((i) => i.name);
   const done = sent ? req.files.filter((f) => f.download_count > 0).length : req.items.filter((i) => i.received_at).length;
   const total = sent ? req.files.length : req.items.length;
+  const toCheck = req.items.filter((i) => i.reading?.status === "ready").length;
   const live = ["waiting", "partly", "complete"].includes(req.state);
 
   const act = async (path, body, message) => {
@@ -95,6 +119,11 @@ function RequestCard({ req, contactName, onChanged }) {
           <span className="mt-0.5 block text-xs text-muted-foreground">
             {total > 1 ? `${done} of ${total} ${sent ? "downloaded" : "received"}. ` : ""}{day(req.created_at)}{req.created_by ? `, by ${req.created_by}` : ""}
           </span>
+          {toCheck > 0 && (
+            <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">
+              <ScanText className="h-3 w-3 shrink-0" aria-hidden /> {toCheck === 1 ? "1 document to check" : `${toCheck} documents to check`}
+            </span>
+          )}
         </span>
         {open ? <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />}
       </button>
@@ -137,6 +166,7 @@ function RequestCard({ req, contactName, onChanged }) {
                       <Download className="h-3 w-3" /> {f.original_name} <span className="text-muted-foreground">({kb(f.size_bytes)}, {when(f.uploaded_at)})</span>
                     </a>
                   ))}
+                  <ReadingStatus item={item} templates={templates} readingOn={readingOn} onOpen={onOpenReading} onChanged={onChanged} />
                 </li>
               ))}
             </ul>

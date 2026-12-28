@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, Loader2, Plus, X } from "lucide-react";
+import { AlertCircle, Loader2, Plus, ScanText, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,21 +13,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiFetch } from "@/lib/api";
+import { useDocumentTemplates } from "@/lib/documentTemplates";
 import { useUser } from "@/lib/UserContext";
 import { buildClientText } from "@/lib/texting";
 
 // Request documents (task 1.7): list what's needed; the secure upload link goes out
 // as a text in this conversation. Links last 7 days unless changed here.
-
-const COMMON = [
-  "Driver's license",
-  "Car insurance card",
-  "Health insurance card (front and back)",
-  "Police report",
-  "Photos of the accident",
-  "Photos of injuries",
-  "Medical bills",
-];
+// The choices are the firm's list of documents (Admin settings, admins), the same list AI reads
+// with: a document chosen here is read with its template when it arrives.
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
@@ -39,6 +32,8 @@ export default function RequestDocumentsDialog({ open, conversationId, contactNa
   const [days, setDays] = useState("7");
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const { reading_on: readingOn, templates } = useDocumentTemplates(open);
+  const readByAi = (name) => readingOn && templates.some((t) => t.reads && t.name === name);
 
   useEffect(() => {
     if (!open) return;
@@ -94,6 +89,7 @@ export default function RequestDocumentsDialog({ open, conversationId, contactNa
               <ul className="flex flex-wrap gap-2">
                 {items.map((name) => (
                   <li key={name} className="inline-flex items-center gap-1 rounded-md border border-border bg-muted px-2 py-1 text-sm">
+                    {readByAi(name) && <ScanText className="h-3.5 w-3.5 text-primary" aria-label="Read by AI" />}
                     {name}
                     <button type="button" onClick={() => setItems((prev) => prev.filter((i) => i !== name))} aria-label={`Remove ${name}`} className="rounded p-0.5 hover:bg-background">
                       <X className="h-3.5 w-3.5" />
@@ -114,12 +110,18 @@ export default function RequestDocumentsDialog({ open, conversationId, contactNa
               <Button type="button" variant="outline" onClick={() => { addItem(draftItem); setDraftItem(""); }} aria-label="Add document"><Plus className="h-4 w-4" /></Button>
             </div>
             <div className="flex flex-wrap gap-1.5 pt-1">
-              {COMMON.filter((c) => !items.includes(c)).map((c) => (
-                <button key={c} type="button" onClick={() => addItem(c)} className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground hover:border-primary hover:text-foreground">
-                  + {c}
+              {templates.filter((t) => !items.includes(t.name)).map((t) => (
+                <button key={t.key} type="button" onClick={() => addItem(t.name)} className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground hover:border-primary hover:text-foreground">
+                  + {t.name}
+                  {readingOn && t.reads && <ScanText className="h-3 w-3 text-primary" aria-label="Read by AI" />}
                 </button>
               ))}
             </div>
+            {items.some(readByAi) && (
+              <p className="flex items-start gap-1.5 pt-1 text-xs text-muted-foreground">
+                <ScanText className="mt-px h-3.5 w-3.5 shrink-0 text-primary" aria-hidden /> AI reads these when they arrive, and you check what it found.
+              </p>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">

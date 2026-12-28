@@ -1,130 +1,82 @@
-import { useState } from "react";
-import { Check, Monitor, Moon, Sun } from "lucide-react";
-import { toast } from "sonner";
+import { useEffect, useRef } from "react";
+import { Link, Navigate, useParams } from "react-router-dom";
 import MainLayout from "@/components/layout/MainLayout";
-import { apiFetch } from "@/lib/api";
 import { useUser } from "@/lib/UserContext";
+import { cn } from "@/lib/utils";
+import { GROUPS, panesFor } from "@/pages/settings/panes";
 
-// Each person's own settings. Saved on their account, so they follow them to any computer.
+// Settings, in tabs: the person's own ones first, then (for admins) the ones for the whole
+// firm. Each tab has its own address (/settings/<tab>), so a link or the Back button lands
+// on the right one. The tabs are listed in pages/settings/panes.js.
 
-const THEMES = [
-  { key: "light", label: "Light", icon: Sun, hint: "Dark text on light backgrounds" },
-  { key: "dark", label: "Dark", icon: Moon, hint: "Light text on dark backgrounds, easier at night" },
-  { key: "system", label: "Match my computer", icon: Monitor, hint: "Follows the Windows light or dark setting" },
-];
-const PANELS = [
-  { key: "distinct", label: "Distinct", hint: "Documents warm sand, texts soft blue" },
-  { key: "soft", label: "Soft", hint: "Documents light gray, texts white" },
-  { key: "plain", label: "Plain", hint: "Both white" },
-];
-const SIZES = [
-  { key: "normal", label: "Normal", sample: "text-sm" },
-  { key: "large", label: "Larger", sample: "text-base" },
-];
-
-function Choice({ selected, onSelect, children, label }) {
+function TabLink({ pane, active, compact }) {
+  const Icon = pane.icon;
+  const ref = useRef(null);
+  // On a phone the row of tabs scrolls: keep the open one in view.
+  useEffect(() => {
+    if (compact && active) ref.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [compact, active]);
   return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      aria-label={label}
-      onClick={onSelect}
-      className={`relative flex flex-1 flex-col items-start gap-2 rounded-lg border p-4 text-left transition-colors ${
-        selected ? "border-primary bg-accent ring-1 ring-primary" : "border-border bg-card hover:border-primary/50"
-      }`}
+    <Link
+      ref={ref}
+      to={`/settings/${pane.key}`}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "relative flex shrink-0 items-center gap-3 rounded-md text-sm",
+        "transition-[background-color,color,transform] duration-100 ease-out active:scale-[0.98]",
+        "motion-reduce:transition-none motion-reduce:active:scale-100",
+        "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        compact ? "px-3 py-1.5" : "px-3 py-2",
+        active ? "bg-accent font-semibold text-ink" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+      )}
     >
-      {selected && <Check className="absolute right-3 top-3 h-4 w-4 text-primary" aria-hidden />}
-      {children}
-    </button>
+      {/* the same bronze mark as the main menu: you are here */}
+      {active && !compact && <span className="absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r bg-brand" aria-hidden />}
+      <Icon className="h-4 w-4 shrink-0" aria-hidden />
+      {pane.label}
+    </Link>
   );
 }
 
 export default function Settings() {
-  const { user, updateUser } = useUser();
-  const [saving, setSaving] = useState(false);
-  const theme = user?.theme || "system";
-  const textSize = user?.text_size || "normal";
-  const panelColors = user?.panel_colors || "distinct";
+  const { pane: paneKey } = useParams();
+  const { user } = useUser();
+  if (!user) return <MainLayout />;
 
-  const save = async (change) => {
-    setSaving(true);
-    const previous = user;
-    updateUser({ ...user, ...change }); // show it right away
-    try {
-      const res = await apiFetch("/me/appearance", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(change),
-      });
-      if (!res.ok) throw new Error();
-      updateUser(await res.json());
-      toast.success("Saved");
-    } catch {
-      updateUser(previous);
-      toast.error("That didn't save. Try again.");
-    } finally {
-      setSaving(false);
-    }
-  };
+  const panes = panesFor(user);
+  const pane = panes.find((p) => p.key === paneKey);
+  if (!pane) return <Navigate to={`/settings/${panes[0].key}`} replace />;
+
+  const groups = GROUPS.map((g) => ({ ...g, panes: panes.filter((p) => p.group === g.key) })).filter((g) => g.panes.length);
+  const Pane = pane.component;
 
   return (
     <MainLayout>
-      <div className="max-w-3xl space-y-8 p-6">
-        <div>
-          <h1 className="text-[1.375rem] font-bold tracking-tight">Settings</h1>
-          <p className="text-sm text-muted-foreground">How DSS Connect looks for you. Saved to your account, so it's the same on any computer.</p>
+      <div className="p-6">
+        <h1 className="text-[1.375rem] font-bold tracking-tight">Settings</h1>
+
+        <div className="mt-5 flex flex-col gap-6 md:mt-6 md:flex-row md:items-start md:gap-10">
+          <nav aria-label="Settings" className="md:sticky md:top-6 md:w-52 md:shrink-0">
+            {/* Phones: one row of tabs that scrolls sideways */}
+            <div className="-mx-6 flex gap-1 overflow-x-auto px-6 pb-1 [scrollbar-width:none] md:hidden">
+              {panes.map((p) => <TabLink key={p.key} pane={p} active={p.key === pane.key} compact />)}
+            </div>
+            {/* Wider screens: a list in groups, like the main menu */}
+            <div className="hidden space-y-5 md:block">
+              {groups.map((g) => (
+                <div key={g.key} className={cn("space-y-1", !g.label && "border-t border-border pt-4")}>
+                  {g.label && <p className="px-3 pb-1 text-[0.6875rem] font-medium text-muted-foreground">{g.label}</p>}
+                  {g.panes.map((p) => <TabLink key={p.key} pane={p} active={p.key === pane.key} />)}
+                </div>
+              ))}
+            </div>
+          </nav>
+
+          {/* keyed by tab, so a new tab eases in instead of swapping in place */}
+          <div key={pane.key} className="min-w-0 max-w-3xl flex-1 animate-in fade-in duration-150 motion-reduce:animate-none">
+            <Pane />
+          </div>
         </div>
-
-        <section aria-labelledby="theme-heading" className="space-y-3">
-          <h2 id="theme-heading" className="text-base font-semibold">Colors</h2>
-          <div role="radiogroup" aria-labelledby="theme-heading" className="flex flex-col gap-3 sm:flex-row">
-            {THEMES.map(({ key, label, icon: Icon, hint }) => (
-              <Choice key={key} label={label} selected={theme === key} onSelect={() => !saving && theme !== key && save({ theme: key })}>
-                <Icon className="h-5 w-5" aria-hidden />
-                <span className="font-semibold">{label}</span>
-                <span className="text-xs text-muted-foreground">{hint}</span>
-              </Choice>
-            ))}
-          </div>
-        </section>
-
-        <section aria-labelledby="size-heading" className="space-y-3">
-          <h2 id="size-heading" className="text-base font-semibold">Text size</h2>
-          <div role="radiogroup" aria-labelledby="size-heading" className="flex flex-col gap-3 sm:flex-row sm:max-w-md">
-            {SIZES.map(({ key, label, sample }) => (
-              <Choice key={key} label={label} selected={textSize === key} onSelect={() => !saving && textSize !== key && save({ text_size: key })}>
-                <span className="font-semibold">{label}</span>
-                <span className={`${sample} text-muted-foreground`}>Aa Bb 123</span>
-              </Choice>
-            ))}
-          </div>
-          <p className="text-xs text-muted-foreground">Larger makes all text in DSS Connect about one size bigger.</p>
-        </section>
-
-        <section aria-labelledby="panels-heading" className="space-y-3">
-          <h2 id="panels-heading" className="text-base font-semibold">Panel colors</h2>
-          <p className="text-xs text-muted-foreground">How a lead's documents and texts are told apart when they're side by side.</p>
-          <div role="radiogroup" aria-labelledby="panels-heading" className="flex flex-col gap-3 sm:flex-row">
-            {PANELS.map(({ key, label, hint }) => (
-              <Choice key={key} label={label} selected={panelColors === key} onSelect={() => !saving && panelColors !== key && save({ panel_colors: key })}>
-                {/* a small preview: documents on the left, texts on the right, in this choice's colors */}
-                <span data-panel-colors={key} className="flex h-10 w-full overflow-hidden rounded border border-border" aria-hidden>
-                  <span className="w-2/5 border-r border-border bg-[var(--docs-surface)]" />
-                  <span className="flex-1 bg-[var(--texts-surface)]" />
-                </span>
-                <span className="font-semibold">{label}</span>
-                <span className="text-xs text-muted-foreground">{hint}</span>
-              </Choice>
-            ))}
-          </div>
-        </section>
-
-        <section aria-labelledby="about-heading" className="space-y-1 border-t border-border pt-6">
-          <h2 id="about-heading" className="text-base font-semibold">About DSS Connect</h2>
-          <p className="text-sm text-muted-foreground">Texting, documents and leads for Davis, Saperstein &amp; Salomon, connected to LawBase.</p>
-          <p className="text-sm text-muted-foreground">Designed by Sebastian Kucik, IT Director, Davis, Saperstein &amp; Salomon, P.C.</p>
-        </section>
       </div>
     </MainLayout>
   );

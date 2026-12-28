@@ -8,6 +8,7 @@ import {
   MessagesSquare,
   PenSquare,
   ShieldCheck,
+  Settings as SettingsIcon,
 } from "lucide-react";
 import NewTextDialog from "@/components/conversation/NewTextDialog";
 import { useAppSettings } from "@/lib/appSettings";
@@ -141,6 +142,7 @@ export default function Sidebar({ onNavigate, collapsed = false }) {
       {/* Admin lives at the bottom, out of the daily path. */}
       {user?.role === "admin" && (
         <div className={`space-y-1 border-t border-border py-3 ${collapsed ? "px-2" : "px-3"}`}>
+          <NavItem item={{ key: "settings", name: "Settings", icon: SettingsIcon, to: "/settings" }} />
           <NavItem item={{ key: "admin", name: "Admin", icon: ShieldCheck, to: "/admin-dashboard" }} />
         </div>
       )}

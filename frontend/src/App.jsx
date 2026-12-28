@@ -32,7 +32,8 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/invite" element={<InviteAcceptPage />} />
         <Route path="/dashboard" element={<RequireAuth><Dashboard /></RequireAuth>} />
-        <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
+        <Route path="/settings/:pane?" element={<RequireAuth><Settings /></RequireAuth>} />
+        <Route path="/admin-settings" element={<Navigate to="/settings/documents" replace />} />
         <Route path="/cases" element={<RequireAuth><Cases /></RequireAuth>} />
         <Route path="/clients" element={<RequireRole allowedRoles={personnelRoles}><Clients /></RequireRole>} />
         <Route path="/contacts" element={<Navigate to="/clients" replace />} />
