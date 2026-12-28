@@ -49,6 +49,49 @@ export const getTextingTarget = (caseData) => {
   return { mode: "text", client, phone: formatPhone(profile.phone) }
 }
 
+const RAW_ERROR_RE =
+  /unable to create record|authentication failed|https?:\/\/|\b(?:AC|SM|MG|PN)[0-9a-f]{32}\b|\btwilio\b|with status \d+|\bhttp\s+\d{3}\b|traceback|exception/i
+
+const KNOWN_ERROR_BY_CODE = {
+  20003: "Texting service isn't available right now. Please let an admin know.",
+  20005: "Texting service isn't active right now. Please let an admin know.",
+  21211: "The phone number isn't valid.",
+  21408: "Texting to this country isn't enabled.",
+  21606: "Texting isn't set up properly right now. Please let an admin know.",
+  21608: "This texting account is in trial mode and can't text this number.",
+  21610: "The client has opted out of texts (replied STOP).",
+  21612: "This number can't be texted right now.",
+  21614: "This number can't receive texts (probably a landline).",
+  21617: "The text was too long to send.",
+  30003: "The phone is off or unreachable.",
+  30004: "The client's carrier blocked the text.",
+  30005: "The number doesn't exist or is no longer in service.",
+  30006: "This number can't receive texts (landline or unreachable carrier).",
+  30007: "The carrier filtered the text as possible spam.",
+  30008: "The carrier couldn't deliver the text.",
+  30034: "Texts are blocked until the firm's texting registration is approved.",
+}
+
+// Never show raw Twilio logs, account SIDs, or URLs in the UI.
+export const sanitizeTextError = (error) => {
+  const text = (error || "").trim()
+  if (!text) return null
+  if (!RAW_ERROR_RE.test(text)) return text
+  if (/authentication failed|not active/i.test(text)) {
+    return KNOWN_ERROR_BY_CODE[20003]
+  }
+  const codes = text.match(/\b\d{5}\b/g) || []
+  for (const code of codes) {
+    if (KNOWN_ERROR_BY_CODE[code]) return KNOWN_ERROR_BY_CODE[code]
+  }
+  return "Couldn't send right now. Try again or let an admin know."
+}
+
+export const formatDeliveryError = (error) => {
+  const reason = sanitizeTextError(error)
+  return reason ? `Text not delivered: ${reason}` : "Text not delivered."
+}
+
 // The line under a staff message that says what happened to its text.
 export const describeTextStatus = (status, error) => {
   switch (status) {
@@ -56,7 +99,7 @@ export const describeTextStatus = (status, error) => {
     case "sent": return { tone: "muted", label: "Texted" }
     case "delivered": return { tone: "muted", label: "Delivered", done: true }
     case "simulated": return { tone: "muted", label: "Text simulated (test mode)" }
-    case "failed": return { tone: "danger", label: `Text not delivered: ${error || "unknown reason"}` }
+    case "failed": return { tone: "danger", label: formatDeliveryError(error) }
     case "opted_out":
     case "no_phone": return { tone: "warning", label: `Portal only: ${error || "not texted"}` }
     default: return null

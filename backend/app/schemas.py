@@ -1,6 +1,7 @@
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 from typing import Optional, Any, Dict, List, Literal
 from datetime import datetime
+from .services.sms import sanitize_error_text
 
 UserRole = Literal["client", "lawyer", "accounting", "other", "case manager", "admin"]
 
@@ -235,6 +236,11 @@ class Message(MessageBase):
     sms_error: Optional[str] = None
     conversation_id: Optional[int] = None
     lead_id: Optional[int] = None
+
+    @field_validator("sms_error", mode="before")
+    @classmethod
+    def _clean_sms_error(cls, value):
+        return sanitize_error_text(value) if isinstance(value, str) else value
     
     sender_user: Optional[User] = None 
     
@@ -695,6 +701,11 @@ class FileRequestOut(BaseModel):
     created_by: Optional[str] = None
     sent_status: Optional[str] = None
     sent_error: Optional[str] = None
+
+    @field_validator("sent_error", mode="before")
+    @classmethod
+    def _clean_sent_error(cls, value):
+        return sanitize_error_text(value) if isinstance(value, str) else value
     expires_at: datetime
     revoked_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None

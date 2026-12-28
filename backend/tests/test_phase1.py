@@ -130,6 +130,45 @@ def test_staff_message_is_texted_with_firm_name(staff):
     assert status == {"type": "sms_status", "message_id": sent["id"], "sms_status": "simulated", "sms_error": None}
 
 
+def test_raw_twilio_errors_never_leak_to_staff(staff):
+    from app import models
+    from app.database import SessionLocal
+    from app.services.sms import DEFAULT_ERROR_TEXT, describe_error, sanitize_error_text
+
+    assert "AC" not in describe_error(20003) and "Twilio" not in describe_error(20003)
+    assert describe_error(99999) == DEFAULT_ERROR_TEXT
+
+    raw_auth = (
+        "Unable to create record: authentication failed, account "
+        "AC11111111111111111111111111111111 with status 4 is not active"
+    )
+    cleaned_auth = sanitize_error_text(raw_auth)
+    assert "AC1111" not in cleaned_auth and "Unable to create record" not in cleaned_auth
+    assert "admin" in cleaned_auth.lower()
+
+    raw_spam = "Twilio 30007: https://example.com/errors/30007?sid=SM22222222222222222222222222222222"
+    assert sanitize_error_text(raw_spam) == "The carrier filtered the text as possible spam."
+    assert sanitize_error_text("The phone number isn't valid.") == "The phone number isn't valid."
+
+    # Legacy DB rows with a raw Twilio error are sanitized when served to staff.
+    lead = make_lead(staff, number="48011", phone="201-555-0111")
+    db = SessionLocal()
+    try:
+        db.add(models.Message(
+            content="Test", conversation_id=lead["conversation_id"], lead_id=lead["id"],
+            sender_id=1, channel="sms", message_type="text",
+            sms_status="failed", sms_error=raw_auth,
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    msgs = staff.get(f"/conversations/{lead['conversation_id']}/messages").json()
+    assert len(msgs) == 1
+    assert msgs[0]["sms_error"] == cleaned_auth
+    assert "AC1111" not in msgs[0]["sms_error"]
+
+
 def test_stop_and_start(staff, twilio_text):
     lead = make_lead(staff)
     twilio_text("+12015550101", "STOP", "SM1")

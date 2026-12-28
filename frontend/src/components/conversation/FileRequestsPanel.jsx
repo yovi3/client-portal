@@ -3,6 +3,7 @@ import { Ban, ChevronDown, ChevronRight, CheckCircle2, Circle, Clock, Copy, Down
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { API_BASE_URL, apiFetch } from "@/lib/api";
+import { formatDeliveryError } from "@/lib/texting";
 
 // Documents in a conversation (tasks 1.8 to 1.10), as a quiet list: each request or
 // send shows only what it is, who it's from or to, and where it stands. Clicking one
@@ -102,7 +103,7 @@ function RequestCard({ req, contactName, onChanged }) {
         <div className="space-y-3 border-t border-border px-3 pb-3 pt-2.5 text-sm">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
             <dt className="text-muted-foreground">Sent</dt>
-            <dd>{when(req.created_at)}{req.sent_status === "failed" && <span className="text-destructive">. Text not delivered: {req.sent_error}</span>}</dd>
+            <dd>{when(req.created_at)}{req.sent_status === "failed" && <span className="mt-0.5 block text-destructive">{formatDeliveryError(req.sent_error)}</span>}</dd>
             <dt className="text-muted-foreground">Opened</dt>
             <dd>{req.open_count ? `${req.open_count} ${req.open_count === 1 ? "time" : "times"}, last ${when(req.last_opened_at)}` : "Not yet"}</dd>
             <dt className="text-muted-foreground">{req.state === "revoked" ? "Turned off" : req.state === "expired" ? "Expired" : "Expires"}</dt>

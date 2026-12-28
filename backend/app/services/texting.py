@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from .. import crud, database, models, schemas
 from . import conversations
 from ..phone import normalize_phone
-from .sms import TWILIO_ERROR_UNSUBSCRIBED, build_client_text, describe_error, send_sms
+from .sms import TWILIO_ERROR_UNSUBSCRIBED, build_client_text, describe_error, sanitize_error_text, send_sms
 from ..config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -54,7 +54,7 @@ def status_event(message: models.Message) -> str:
         "type": "sms_status",
         "message_id": message.id,
         "sms_status": message.sms_status,
-        "sms_error": message.sms_error,
+        "sms_error": sanitize_error_text(message.sms_error),
     })
 
 

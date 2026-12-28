@@ -1,4 +1,5 @@
 import logging
+import re
 from dataclasses import dataclass
 from typing import Optional
 
@@ -21,12 +22,20 @@ else:
 # Twilio error 21610: the recipient has replied STOP to this sender.
 TWILIO_ERROR_UNSUBSCRIBED = 21610
 
-# Plain-language reasons staff see when a text fails. Unknown codes fall back to Twilio's text.
+DEFAULT_ERROR_TEXT = "Couldn't send right now. Try again or let an admin know."
+
+# Plain-language reasons staff see when a text fails. Raw Twilio errors stay in server logs.
 _ERROR_TEXT = {
+    20003: "Texting service isn't available right now. Please let an admin know.",
+    20005: "Texting service isn't active right now. Please let an admin know.",
     21211: "The phone number isn't valid.",
     21408: "Texting to this country isn't enabled.",
+    21606: "Texting isn't set up properly right now. Please let an admin know.",
+    21608: "This texting account is in trial mode and can't text this number.",
     21610: "The client has opted out of texts (replied STOP).",
+    21612: "This number can't be texted right now.",
     21614: "This number can't receive texts (probably a landline).",
+    21617: "The text was too long to send.",
     30003: "The phone is off or unreachable.",
     30004: "The client's carrier blocked the text.",
     30005: "The number doesn't exist or is no longer in service.",
@@ -36,13 +45,38 @@ _ERROR_TEXT = {
     30034: "Texts are blocked until the firm's texting registration is approved.",
 }
 
+_RAW_ERROR_RE = re.compile(
+    r"unable to create record|authentication failed|https?://|"
+    r"\b(?:AC|SM|MG|PN)[0-9a-f]{32}\b|\btwilio\b|with status \d+|"
+    r"\bhttp\s+\d{3}\b|traceback|exception",
+    re.IGNORECASE,
+)
+_AUTH_ERROR_RE = re.compile(r"authentication failed|not active", re.IGNORECASE)
+_CODE_RE = re.compile(r"\b(\d{5})\b")
 
-def describe_error(code, fallback: Optional[str] = None) -> str:
+
+def describe_error(code) -> str:
     try:
         code = int(code)
     except (TypeError, ValueError):
-        return fallback or "The text could not be delivered."
-    return _ERROR_TEXT.get(code) or fallback or f"The text could not be delivered (Twilio error {code})."
+        return DEFAULT_ERROR_TEXT
+    return _ERROR_TEXT.get(code, DEFAULT_ERROR_TEXT)
+
+
+def sanitize_error_text(error: Optional[str]) -> Optional[str]:
+    """Never expose raw Twilio SDK logs, account SIDs, or URLs to staff."""
+    text = (error or "").strip()
+    if not text:
+        return None
+    if not _RAW_ERROR_RE.search(text):
+        return text
+    if _AUTH_ERROR_RE.search(text):
+        return _ERROR_TEXT[20003]
+    for match in _CODE_RE.finditer(text):
+        known = _ERROR_TEXT.get(int(match.group(1)))
+        if known:
+            return known
+    return DEFAULT_ERROR_TEXT
 
 
 @dataclass
@@ -100,7 +134,7 @@ def send_sms(to_number: str, body: str) -> SendResult:
         return SendResult(status="sent", sid=message.sid)
     except TwilioRestException as e:
         logger.error("Twilio refused SMS to %s: %s %s", _masked(to_number), e.code, e.msg)
-        return SendResult(status="failed", error_code=e.code, error_text=describe_error(e.code, e.msg))
+        return SendResult(status="failed", error_code=e.code, error_text=describe_error(e.code))
     except Exception as e:
         logger.error("Failed to send SMS to %s: %s", _masked(to_number), str(e))
-        return SendResult(status="failed", error_text="The text couldn't be sent. Try again in a minute.")
+        return SendResult(status="failed", error_text="Couldn't send right now. Try again in a minute.")
