@@ -12,6 +12,15 @@ const NO_REFRESH_PATHS = ["/auth/login", "/auth/refresh", "/auth/logout", "/auth
 const ACTIVITY_KEY = "dssc.lastActivityAt";
 const PROACTIVE_REFRESH_MS = 20 * 60_000; // refresh 30-min access JWT before it expires so WebSockets stay warm
 
+let stressHandlerPromise = null;
+const getStressHandler = () => {
+  if (!import.meta.env.DEV) return null;
+  if (!stressHandlerPromise) {
+    stressHandlerPromise = import("@/dev/leadsStressData").then((m) => m.maybeServeStressData);
+  }
+  return stressHandlerPromise;
+};
+
 let lastActivityAt = Date.now();
 let lastActivityStoredAt = 0;
 let lastRefreshedAt = Date.now();
@@ -80,6 +89,12 @@ if (typeof window !== "undefined") {
 }
 
 const apiFetch = async (path, options = {}) => {
+  if (import.meta.env.DEV) {
+    const maybeServe = await getStressHandler();
+    const mocked = maybeServe?.(path, options);
+    if (mocked) return mocked;
+  }
+
   const { background = false, _retried = false, ...fetchOptions } = options;
   const pathname = path.split("?")[0];
   if (!background && !NO_REFRESH_PATHS.includes(pathname)) {

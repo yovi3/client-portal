@@ -21,6 +21,19 @@ import InviteAcceptPage from "@/pages/InviteAcceptPage";
 import { Toaster } from "sonner";
 import { RequireAuth, RequireRole } from "@/components/auth/RouteGuards";
 
+const DevLeadsDataGate = import.meta.env.DEV
+  ? React.lazy(() => import("@/dev/LeadsStressToggle"))
+  : null;
+
+function LeadsRoute() {
+  if (!DevLeadsDataGate) return <Leads />;
+  return (
+    <React.Suspense fallback={<Leads />}>
+      <DevLeadsDataGate>{(mode) => <Leads key={mode} />}</DevLeadsDataGate>
+    </React.Suspense>
+  );
+}
+
 export default function App() {
   const personnelRoles = ["lawyer", "accounting", "other", "case manager", "admin"];
 
@@ -39,7 +52,7 @@ export default function App() {
         <Route path="/contacts" element={<Navigate to="/clients" replace />} />
         <Route path="/documents" element={<RequireAuth><Documents /></RequireAuth>} />
         <Route path="/messages" element={<RequireAuth><Messages /></RequireAuth>} />
-        <Route path="/leads" element={<RequireRole allowedRoles={personnelRoles}><Leads /></RequireRole>} />
+        <Route path="/leads" element={<RequireRole allowedRoles={personnelRoles}><LeadsRoute /></RequireRole>} />
         <Route path="/needs-assigning" element={<RequireRole allowedRoles={personnelRoles}><NeedsAssigning /></RequireRole>} />
         <Route path="/texts/:id" element={<RequireRole allowedRoles={personnelRoles}><TextsPage /></RequireRole>} />
         {/* The old SMS inbox; its texts now live in conversations. */}
