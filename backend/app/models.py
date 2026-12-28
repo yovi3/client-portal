@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Boolean, Table, func, UniqueConstraint
+from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Boolean, JSON, Table, func, UniqueConstraint
 from sqlalchemy.orm import relationship
 from .database import Base
 import datetime
@@ -387,9 +387,13 @@ class FileRequestItem(Base):
     name = Column(String, nullable=False)
     position = Column(Integer, nullable=False, default=0)
     received_at = Column(DateTime, nullable=True)  # first file arrived
+    # Which template AI fills in from its files (services/document_templates.py). Empty: not read.
+    template_key = Column(String, nullable=True)
 
     request = relationship("FileRequest", back_populates="items")
     files = relationship("RequestFile", back_populates="item")
+    readings = relationship("DocumentReading", back_populates="item", cascade="all, delete-orphan",
+                            order_by="DocumentReading.id")
 
 
 class RequestFile(Base):
@@ -424,6 +428,76 @@ class FileRequestEvent(Base):
 
     request = relationship("FileRequest", back_populates="events")
     user = relationship("User")
+
+
+class DocumentReading(Base):
+    """One reading of a requested document by AI: its template, filled in from the files.
+
+    The newest reading of an item is the one staff check; earlier ones are kept. What AI
+    read stays next to what staff confirmed, so every correction can be seen. The values
+    are never copied onto the lead: LeadBase is the source of those.
+    """
+    __tablename__ = "document_readings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    item_id = Column(Integer, ForeignKey("file_request_items.id"), nullable=False, index=True)
+    template_key = Column(String, nullable=False)
+    reader = Column(String, nullable=False)          # which AI (services/document_readers)
+    model = Column(String, nullable=True)            # the exact model that answered
+    status = Column(String, nullable=False, default="queued", server_default="queued", index=True)
+    # queued, reading, ready (staff to check), failed, confirmed
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    run_after = Column(DateTime, nullable=False)     # waits a moment, so front and back are read together
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+    file_ids = Column(JSON, nullable=True)           # the files that were read
+    matches = Column(Boolean, nullable=True)         # it is the document that was asked for
+    readable = Column(Boolean, nullable=True)        # sharp and complete enough
+    note = Column(String, nullable=True)             # what AI wants staff to know
+    fields = Column(JSON, nullable=True)             # [{key, label, type, ai_value, value, file_id, page, quote, unclear}]
+    error = Column(String, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.timezone.utc))
+    requested_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # empty: started by an upload
+    confirmed_at = Column(DateTime, nullable=True)
+    confirmed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    item = relationship("FileRequestItem", back_populates="readings")
+    confirmed_by = relationship("User", foreign_keys=[confirmed_by_user_id])
+
+
+class DocumentType(Base):
+    """A kind of document staff ask leads for, and what AI finds in it (its template).
+
+    One list serves both: the choices in Request documents, and the templates AI fills in.
+    A kind with no fields is asked for but never read. Admins change the list in Admin settings;
+    a removed kind is only hidden (archived_at), so documents asked for earlier and their
+    readings keep their name. key never changes once made.
+    """
+    __tablename__ = "document_types"
+
+    key = Column(String, primary_key=True)
+    name = Column(String, nullable=False)
+    description = Column(String, nullable=True)      # tells AI what the document should be
+    also_called = Column(JSON, nullable=True)        # other names staff type for it
+    fields = Column(JSON, nullable=True)             # [{key, label, type, hint, lead, must_be_future, example}]
+    position = Column(Integer, nullable=False, default=0, server_default="0")
+    archived_at = Column(DateTime, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
+    updated_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    updated_by = relationship("User")
+
+
+class AppSetting(Base):
+    """A choice made for the whole firm in Admin settings, such as which AI reads documents."""
+    __tablename__ = "app_settings"
+
+    key = Column(String, primary_key=True)
+    value = Column(String, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
+    updated_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+
+    updated_by = relationship("User")
 
 
 class DirectMessage(Base):

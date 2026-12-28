@@ -96,6 +96,14 @@ class Settings:
         self.sms_history_since = (_get_env("SMS_HISTORY_SINCE", "") or "").strip()
         self.sms_history_include_simulated = (_get_env("SMS_HISTORY_INCLUDE_SIMULATED", "false") or "").strip().lower() in truthy
         self.sms_history_only_leads = [x.strip() for x in (_get_env("SMS_HISTORY_ONLY_LEADS", "") or "").split(",") if x.strip()]
+        # AI that reads uploaded documents. Only the readers listed here (comma-separated) can
+        # be chosen in Admin settings: list one only once the firm has approved it for client and
+        # medical documents. Empty = documents are never read by AI. "test" makes values up.
+        self.document_readers_approved = [
+            x.strip() for x in (_get_env("DOCUMENT_READERS_APPROVED", "") or "").split(",") if x.strip()]
+        # How long to wait after an upload, so the front and back of a card are read together.
+        self.document_reading_delay_seconds = int(_get_env("DOCUMENT_READING_DELAY_SECONDS", "20") or "20")
+        self.document_reading_worker = (_get_env("DOCUMENT_READING_WORKER", "true") or "true").strip().lower() in truthy
         # The robo bridge proves who it is with this key (X-Bridge-Key header). Empty = bridge refused.
         self.bridge_api_key = _get_env("BRIDGE_API_KEY", "")
         self.cases_enabled = (_get_env("CASES_ENABLED", "false") or "false").strip().lower() in {"1", "true", "yes", "on"}

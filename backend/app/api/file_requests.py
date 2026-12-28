@@ -20,8 +20,10 @@ from sqlalchemy.orm import Session
 from .. import crud, database, models, schemas
 from ..config import get_settings
 from ..deps import get_current_user
-from ..services import conversations, texting
+from ..services import conversations, document_reading, texting
+from ..services.document_templates import template_for_name
 from ..services.storage import MAX_UPLOAD_BYTES, UploadRejected, save_request_upload
+from .document_readings import reading_summary
 from .utils import PERSONNEL_ROLES, require_role
 from .ws import STAFF_ACTIVITY_ROOM, manager
 
@@ -94,6 +96,14 @@ def _file_out(f: models.RequestFile, events) -> schemas.RequestFileOut:
     )
 
 
+def _item_out(item: models.FileRequestItem, events) -> schemas.FileRequestItemOut:
+    reading = document_reading.latest(item)
+    return schemas.FileRequestItemOut(
+        id=item.id, name=item.name, received_at=item.received_at, files=[_file_out(f, events) for f in item.files],
+        template_key=item.template_key, reading=reading_summary(reading) if reading else None,
+    )
+
+
 def _staff_view(db: Session, req: models.FileRequest) -> schemas.FileRequestOut:
     opens = [e for e in req.events if e.kind == "opened"]
     message = db.get(models.Message, req.message_id) if req.message_id else None
@@ -113,11 +123,7 @@ def _staff_view(db: Session, req: models.FileRequest) -> schemas.FileRequestOut:
         open_count=len(opens),
         first_opened_at=opens[0].at if opens else None,
         last_opened_at=opens[-1].at if opens else None,
-        items=[
-            schemas.FileRequestItemOut(id=i.id, name=i.name, received_at=i.received_at,
-                                       files=[_file_out(f, req.events) for f in i.files])
-            for i in req.items
-        ],
+        items=[_item_out(i, req.events) for i in req.items],
         files=[_file_out(f, req.events) for f in req.files if f.item_id is None] if req.direction == "send" else [],
         events=[schemas.FileRequestEventOut(kind=e.kind, at=e.at, who=e.user.name if e.user else None, detail=e.detail)
                 for e in req.events],
@@ -170,7 +176,8 @@ async def create_file_request(
         created_by_user_id=current_user.id,
         expires_at=_now() + datetime.timedelta(days=payload.expires_in_days),
     )
-    req.items = [models.FileRequestItem(name=n, position=i) for i, n in enumerate(names)]
+    req.items = [models.FileRequestItem(name=n, position=i, template_key=template_for_name(db, n))
+                 for i, n in enumerate(names)]
     db.add(req)
     db.flush()
 
@@ -440,6 +447,7 @@ async def upload_to_file_request(
     if not req.completed_at and all(i.received_at for i in req.items):
         req.completed_at = now
         _event(db, req, "completed")
+    document_reading.queue_after_upload(db, item)
 
     # A note in the conversation, so staff see the upload where they work.
     note = models.Message(

@@ -676,11 +676,146 @@ class RequestFileOut(BaseModel):
     last_downloaded_at: Optional[datetime] = None
 
 
+class DocumentReadingSummary(BaseModel):
+    """Where AI's reading of a document stands. No values from the document."""
+    id: int
+    status: str  # queued, reading, ready (to check), failed, confirmed
+    template_key: str
+    template_name: str
+    reader_name: str
+    made_up: bool = False  # the test reader: the values aren't real
+    matches: Optional[bool] = None
+    readable: Optional[bool] = None
+    error: Optional[str] = None
+    finished_at: Optional[datetime] = None
+    confirmed_at: Optional[datetime] = None
+    confirmed_by: Optional[str] = None
+
+
+class ReadingFile(BaseModel):
+    id: int
+    name: str
+    content_type: str
+
+
+class ReadingField(BaseModel):
+    key: str
+    label: str
+    type: str
+    ai_value: Optional[str] = None  # what AI read
+    value: Optional[str] = None     # what staff confirmed (what AI read, until then)
+    file_id: Optional[int] = None
+    page: Optional[int] = None
+    quote: Optional[str] = None
+    unclear: bool = False
+    warnings: List[str] = []
+
+
+class DocumentReadingOut(DocumentReadingSummary):
+    """One reading to check against the document."""
+    item_id: int
+    item_name: str
+    model: Optional[str] = None
+    note: Optional[str] = None
+    is_latest: bool = True
+    files: List[ReadingFile] = []
+    fields: List[ReadingField] = []
+
+
+class ReadItem(BaseModel):
+    template_key: Optional[str] = None  # empty: the kind it already has
+
+
+class ReadingConfirm(BaseModel):
+    values: Dict[str, Optional[str]] = {}
+
+
+class DocumentTemplateOut(BaseModel):
+    """A document staff can ask for. fields: what AI finds in it (none: it isn't read)."""
+    key: str
+    name: str
+    fields: List[str]
+    reads: bool = False
+
+
+class DocumentTypeField(BaseModel):
+    key: Optional[str] = None  # empty: a new field; the server makes its key
+    label: str
+    type: str = "text"         # text, long_text, date, vin
+    hint: str = ""             # tells AI what is meant when the name isn't enough
+    lead: Optional[str] = None  # compare with the lead's name, first_name or last_name
+    must_be_future: bool = False
+    example: str = ""          # made up; what the test reader answers
+
+
+class DocumentTypeIn(BaseModel):
+    name: str
+    description: str = ""
+    also_called: List[str] = []
+    fields: List[DocumentTypeField] = []
+
+
+class DocumentTypeOut(DocumentTypeIn):
+    key: str
+    position: int = 0
+    updated_at: Optional[datetime] = None
+    updated_by: Optional[str] = None
+
+
+class DocumentTypeOrder(BaseModel):
+    keys: List[str]
+
+
+class DocumentTemplates(BaseModel):
+    reading_on: bool
+    templates: List[DocumentTemplateOut]
+
+
+class DocumentAiReader(BaseModel):
+    key: str
+    name: str
+    description: str
+    made_up: bool = False
+    missing_setup: Optional[str] = None
+    needs_key: bool = False  # an admin enters an API key and chooses a model
+    key_url: Optional[str] = None
+    key_note: Optional[str] = None
+    key_hint: Optional[str] = None  # the saved key's last four characters; the key itself never leaves the server
+    key_saved_at: Optional[datetime] = None
+    key_saved_by: Optional[str] = None
+    model: Optional[str] = None
+
+
+class DocumentAiSetup(BaseModel):
+    """Leave a field out to keep what is saved."""
+    api_key: Optional[str] = None
+    model: Optional[str] = None
+
+
+class DocumentAiModel(BaseModel):
+    id: str
+    name: str
+    recommended: bool = False
+
+
+class DocumentAi(BaseModel):
+    active: Optional[str] = None
+    changed_at: Optional[datetime] = None
+    changed_by: Optional[str] = None
+    readers: List[DocumentAiReader] = []
+
+
+class DocumentAiChoice(BaseModel):
+    active: Optional[str] = None  # empty: documents aren't read
+
+
 class FileRequestItemOut(BaseModel):
     id: int
     name: str
     received_at: Optional[datetime] = None
     files: List[RequestFileOut] = []
+    template_key: Optional[str] = None
+    reading: Optional[DocumentReadingSummary] = None  # the newest one
 
 
 class FileRequestEventOut(BaseModel):

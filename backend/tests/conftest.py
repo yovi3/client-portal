@@ -29,6 +29,9 @@ os.environ.update({
     "AZURE_ALLOWED_GROUP_IDS": "",
     "AZURE_GROUP_ROLE_MAP": "{}",
     "BRIDGE_API_KEY": "test-bridge-key",
+    "DOCUMENT_READERS_APPROVED": "test",     # the made-up reader; no real AI is ever called
+    "DOCUMENT_READING_DELAY_SECONDS": "0",
+    "DOCUMENT_READING_WORKER": "false",      # tests read documents themselves, one at a time
     "CLIENT_BASE_URL": "http://portal.test",
     "AZURE_CLIENT_ID": "not-set",
     "AZURE_TENANT_ID": "not-set",
@@ -40,6 +43,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from twilio.request_validator import RequestValidator  # noqa: E402
 
 from app import auth, models  # noqa: E402
+from app.services import document_templates  # noqa: E402
 from app.database import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -59,6 +63,7 @@ def fresh_database():
                     role="client", hashed_password=auth.hash_password(PASSWORD), auth_provider="local"),
     ])
     db.commit()
+    document_templates.ensure_defaults(db)
     db.close()
     yield
 
