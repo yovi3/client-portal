@@ -3,16 +3,17 @@ import { Check, CheckCheck, FilePlus, Loader2, Paperclip, Send, Smartphone } fro
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, getWsBaseUrl } from "@/lib/api";
+import { getInitials, parseIsoDate } from "@/lib/format";
 import { useUser } from "@/lib/UserContext";
 import { buildClientText, countTextParts, describeTextStatus } from "@/lib/texting";
 
 // One live conversation with a phone number (a lead for now). Staff messages are
 // texted to the number; replies appear the moment they arrive.
 
-const asDate = (iso) => new Date(iso && !iso.endsWith("Z") && !iso.includes("+") ? `${iso}Z` : iso);
-const timeOf = (iso) => asDate(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const timeOf = (iso) => parseIsoDate(iso)?.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) || "";
 const dayOf = (iso) => {
-  const d = asDate(iso);
+  const d = parseIsoDate(iso);
+  if (!d) return "";
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
@@ -20,7 +21,6 @@ const dayOf = (iso) => {
   if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
   return d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
 };
-const initials = (name) => (name || "?").trim().split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
 
 export default function ConversationThread({ conversationId, contactName, optedOut }) {
   const { user } = useUser();
@@ -82,42 +82,43 @@ export default function ConversationThread({ conversationId, contactName, optedO
             const fromStaff = msg.sender_id && msg.sender_user && msg.sender_user.role !== "client";
             const isOwn = msg.sender_id === user?.id;
             const name = isOwn ? "You" : fromStaff ? msg.sender_user?.name : contactName || "Them";
-            const showDay = idx === 0 || dayOf(messages[idx - 1].timestamp) !== dayOf(msg.timestamp);
+            const dayLabel = dayOf(msg.timestamp);
+            const showDay = Boolean(dayLabel) && (idx === 0 || dayOf(messages[idx - 1].timestamp) !== dayLabel);
             const status = fromStaff ? describeTextStatus(msg.sms_status, msg.sms_error) : null;
             return (
               <div key={msg.id}>
                 {showDay && (
                   <div className="my-4 flex items-center gap-3">
                     <div className="h-px flex-1 bg-border" />
-                    <span className="text-[0.6875rem] font-medium text-muted-foreground">{dayOf(msg.timestamp)}</span>
+                    <span className="text-[0.6875rem] font-medium text-muted-foreground">{dayLabel}</span>
                     <div className="h-px flex-1 bg-border" />
                   </div>
                 )}
                 <div className={`flex ${fromStaff ? "justify-end" : "justify-start"}`}>
-                  <div className={`flex max-w-[75%] gap-2.5 ${fromStaff ? "flex-row-reverse" : ""}`}>
+                  <div className={`flex max-w-[min(75%,42rem)] gap-2.5 ${fromStaff ? "flex-row-reverse" : ""}`}>
                     <span className={`mt-5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-medium ${fromStaff ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"}`}>
-                      {initials(isOwn ? user?.name : name)}
+                      {getInitials(isOwn ? user?.name : name)}
                     </span>
                     <div className="min-w-0 space-y-1">
-                      <p className={`px-1 text-[0.6875rem] font-medium text-muted-foreground ${fromStaff ? "text-right" : ""}`}>{name}</p>
-                      <div className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] ${fromStaff ? "rounded-br-sm bg-primary text-primary-foreground" : msg.message_type === "file_upload" ? "rounded-bl-sm border border-success/40 bg-success/10" : "rounded-bl-sm border border-border bg-card shadow-sm"}`}>
-                        {msg.message_type === "file_request" && <span className="mb-1 flex items-center gap-1 text-xs font-semibold opacity-90"><FilePlus className="h-3.5 w-3.5" /> Document request</span>}
-                        {msg.message_type === "file_send" && <span className="mb-1 flex items-center gap-1 text-xs font-semibold opacity-90"><Paperclip className="h-3.5 w-3.5" /> Documents sent</span>}
-                        {msg.message_type === "file_upload" && <Paperclip className="mr-1.5 inline h-3.5 w-3.5 text-success" aria-hidden />}
+                      <p dir="auto" className={`px-1 text-[0.6875rem] font-medium text-muted-foreground ${fromStaff ? "text-right" : ""}`}>{name}</p>
+                      <div dir="auto" className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] ${fromStaff ? "rounded-br-sm bg-primary text-primary-foreground" : msg.message_type === "file_upload" ? "rounded-bl-sm border border-success/40 bg-success/10" : "rounded-bl-sm border border-border bg-card shadow-sm"}`}>
+                        {msg.message_type === "file_request" && <span className="mb-1 flex items-center gap-1 text-xs font-semibold opacity-90"><FilePlus className="h-3.5 w-3.5 shrink-0" /> Document request</span>}
+                        {msg.message_type === "file_send" && <span className="mb-1 flex items-center gap-1 text-xs font-semibold opacity-90"><Paperclip className="h-3.5 w-3.5 shrink-0" /> Documents sent</span>}
+                        {msg.message_type === "file_upload" && <Paperclip className="me-1.5 inline h-3.5 w-3.5 text-success" aria-hidden />}
                         {msg.content}
                       </div>
                       <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 px-1 text-[0.6875rem] text-muted-foreground ${fromStaff ? "flex-row-reverse" : ""}`}>
-                        <time>{timeOf(msg.timestamp)}</time>
+                        {timeOf(msg.timestamp) && <time>{timeOf(msg.timestamp)}</time>}
                         {!fromStaff && msg.message_type === "file_upload" && <span>Upload link</span>}
                         {!fromStaff && msg.channel === "sms" && (
-                          <span className="flex items-center gap-1"><Smartphone className="h-3 w-3" /> By text</span>
+                          <span className="flex items-center gap-1"><Smartphone className="h-3 w-3 shrink-0" /> By text</span>
                         )}
                         {status && (
-                          <span role="status" className={`flex items-center gap-1 ${status.tone === "danger" ? "font-medium text-destructive" : status.tone === "warning" ? "text-warning" : ""}`}>
-                            {status.busy && <Loader2 className="h-3 w-3 animate-spin" />}
-                            {status.done && <CheckCheck className="h-3 w-3 text-success" />}
-                            {!status.busy && !status.done && status.tone === "muted" && <Check className="h-3 w-3" />}
-                            {status.label}
+                          <span role="status" className={`flex min-w-0 items-start gap-1 [overflow-wrap:anywhere] ${status.tone === "danger" ? "font-medium text-destructive" : status.tone === "warning" ? "text-warning" : ""}`}>
+                            {status.busy && <Loader2 className="mt-0.5 h-3 w-3 shrink-0 animate-spin" />}
+                            {status.done && <CheckCheck className="mt-0.5 h-3 w-3 shrink-0 text-success" />}
+                            {!status.busy && !status.done && status.tone === "muted" && <Check className="mt-0.5 h-3 w-3 shrink-0" />}
+                            <span className="min-w-0 [overflow-wrap:anywhere]">{status.label}</span>
                           </span>
                         )}
                       </div>

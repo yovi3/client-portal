@@ -17,9 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useUser } from "@/lib/UserContext";
 import { usePolling } from "@/lib/PollingContext";
-
-const initialsOf = (name) =>
-  (name || "?").trim().split(/\s+/).map((p) => p[0]).join("").slice(0, 2).toUpperCase();
+import { getInitials } from "@/lib/format";
 
 // The navy top bar: menu toggle and firm mark on the left; notifications and the
 // signed-in person's menu (Settings, Sign out) on the right.
@@ -147,7 +145,7 @@ export default function Header({ mobileMenuTrigger, sidebarCollapsed, onToggleSi
                 className="flex items-center gap-2 rounded-full py-1 pl-1 pr-3 text-sm hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
               >
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand text-xs font-semibold text-white">
-                  {initialsOf(user.name)}
+                  {getInitials(user.name)}
                 </span>
                 <span className="hidden max-w-[12rem] truncate font-medium md:block">{user.name}</span>
               </button>

@@ -61,6 +61,9 @@
   --brand-strong: #8A5A22; /* bronze when it has to be text (passes contrast) */
   --success: #2E7D4F;      /* done */
   --warning: #8A5A0B;      /* waiting on you */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
   --radius: 0.5rem;
   --background: #F5F7FA;
@@ -184,11 +187,73 @@ html[data-text-size="large"] {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-      animation-duration: 0.01ms !important;
-      transition-duration: 0.01ms !important;
-    }
+}
+
+@keyframes ui-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ui-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes ui-menu-in {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes ui-menu-out {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.95); }
+}
+@keyframes ui-dialog-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes ui-dialog-out {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.96); }
+}
+
+.ui-menu-motion[data-state="open"] {
+  animation: ui-menu-in 150ms var(--ease-out) forwards;
+}
+.ui-menu-motion[data-state="closed"] {
+  animation: ui-menu-out 100ms var(--ease-out) forwards;
+}
+.ui-dialog-motion[data-state="open"] {
+  animation: ui-dialog-in 180ms var(--ease-out) forwards;
+}
+.ui-dialog-motion[data-state="closed"] {
+  animation: ui-dialog-out 120ms var(--ease-out) forwards;
+}
+.ui-overlay-motion[data-state="open"] {
+  animation: ui-fade-in 180ms ease-out forwards;
+}
+.ui-overlay-motion[data-state="closed"] {
+  animation: ui-fade-out 120ms ease-out forwards;
+}
+
+/* Reduced motion: remove spatial movement, keep gentle opacity/color feedback and loading spinners. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+  }
+  .motion-drawer {
+    transition-property: opacity !important;
+    transition-duration: 150ms !important;
+    transition-timing-function: ease !important;
+    transform: none !important;
+  }
+  .motion-press:active {
+    transform: none !important;
+  }
+  .ui-menu-motion[data-state="open"],
+  .ui-dialog-motion[data-state="open"] {
+    animation: ui-fade-in 150ms ease forwards;
+  }
+  .ui-menu-motion[data-state="closed"],
+  .ui-dialog-motion[data-state="closed"] {
+    animation: ui-fade-out 120ms ease forwards;
   }
 }
 

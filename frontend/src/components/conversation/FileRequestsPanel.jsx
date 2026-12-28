@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
-import { Ban, ChevronDown, ChevronRight, CheckCircle2, Circle, Clock, Copy, Download, FileDown, FileUp, ScanText } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Ban, Check, ChevronRight, CheckCircle2, Circle, Clock, Copy, Download, FileDown, FileUp, Loader2, ScanText } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { API_BASE_URL, apiFetch } from "@/lib/api";
 import { useDocumentTemplates } from "@/lib/documentTemplates";
+import { formatBytes, formatCount, middleTruncate, parseIsoDate } from "@/lib/format";
 import { formatDeliveryError } from "@/lib/texting";
 import ReadingDialog from "./ReadingDialog";
 import ReadingStatus from "./ReadingStatus";
@@ -13,10 +22,8 @@ import ReadingStatus from "./ReadingStatus";
 // opens the details: each file, when the link was opened, the expiry, the actions
 // (copy link, extend, turn off) and the full history.
 
-const asDate = (iso) => (iso ? new Date(!iso.endsWith("Z") && !iso.includes("+") ? `${iso}Z` : iso) : null);
-const when = (iso) => asDate(iso)?.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) || "";
-const day = (iso) => asDate(iso)?.toLocaleDateString([], { month: "short", day: "numeric" }) || "";
-const kb = (n) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const when = (iso) => parseIsoDate(iso)?.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) || "";
+const day = (iso) => parseIsoDate(iso)?.toLocaleDateString([], { month: "short", day: "numeric" }) || "";
 
 const PILL = {
   waiting: "bg-warning/15 text-warning",
@@ -88,6 +95,10 @@ export default function FileRequestsPanel({ conversationId, refreshKey, contactN
 function RequestCard({ req, contactName, onChanged, templates, readingOn, onOpenReading }) {
   const [open, setOpen] = useState(false);
   const [showTrail, setShowTrail] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const copyTimerRef = useRef(null);
   const sent = req.direction === "send";
   const who = contactName || "them";
   const label = (sent ? LABEL_SEND : LABEL_REQUEST)[req.state] || req.state;
@@ -97,6 +108,8 @@ function RequestCard({ req, contactName, onChanged, templates, readingOn, onOpen
   const toCheck = req.items.filter((i) => i.reading?.status === "ready").length;
   const live = ["waiting", "partly", "complete"].includes(req.state);
 
+  useEffect(() => () => clearTimeout(copyTimerRef.current), []);
+
   const act = async (path, body, message) => {
     const res = await apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
     const data = await res.json().catch(() => ({}));
@@ -105,49 +118,79 @@ function RequestCard({ req, contactName, onChanged, templates, readingOn, onOpen
     onChanged();
   };
 
+  const copyLink = () => {
+    navigator.clipboard.writeText(req.link).then(() => {
+      setCopied(true);
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1600);
+      toast.success("Link copied");
+    });
+  };
+
+  const revokeLink = async () => {
+    setRevoking(true);
+    try {
+      await act(`/file-requests/${req.id}/revoke`, null, "Link turned off");
+      setConfirmRevoke(false);
+    } finally {
+      setRevoking(false);
+    }
+  };
+
   return (
     <li className="rounded-lg border border-border bg-card">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
         className="flex w-full items-start gap-2.5 rounded-lg p-3 text-left hover:bg-muted/40">
         {sent ? <FileDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden /> : <FileUp className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />}
         <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <span className="text-sm font-semibold">{sent ? `Sent to ${who}` : `Requested from ${who}`}</span>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${PILL[req.state] || PILL.waiting}`}>{label}</span>
+          <span className="flex items-start justify-between gap-2">
+            <span className="min-w-0 flex-1 text-sm font-semibold [overflow-wrap:anywhere]">{sent ? `Sent to ${who}` : `Requested from ${who}`}</span>
+            <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${PILL[req.state] || PILL.waiting}`}>{label}</span>
           </span>
-          <span className="mt-1 block truncate text-sm text-muted-foreground" title={what.join(", ")}>{what.join(", ")}</span>
+          <span className="mt-1 block truncate text-sm text-muted-foreground" title={what.join(", ")}>
+            {what.length > 2 ? `${what.slice(0, 2).join(", ")} +${what.length - 2} more` : what.join(", ")}
+          </span>
           <span className="mt-0.5 block text-xs text-muted-foreground">
-            {total > 1 ? `${done} of ${total} ${sent ? "downloaded" : "received"}. ` : ""}{day(req.created_at)}{req.created_by ? `, by ${req.created_by}` : ""}
+            {total > 1 ? `${formatCount(done)} of ${formatCount(total)} ${sent ? "downloaded" : "received"}. ` : ""}{day(req.created_at)}{req.created_by ? `, by ${req.created_by}` : ""}
           </span>
           {toCheck > 0 && (
             <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">
-              <ScanText className="h-3 w-3 shrink-0" aria-hidden /> {toCheck === 1 ? "1 document to check" : `${toCheck} documents to check`}
+              <ScanText className="h-3 w-3 shrink-0" aria-hidden /> {toCheck === 1 ? "1 document to check" : `${formatCount(toCheck)} documents to check`}
             </span>
           )}
         </span>
-        {open ? <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />}
+        <ChevronRight
+          className={`mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-[var(--ease-out)] ${open ? "rotate-90" : "rtl:rotate-180"}`}
+          aria-hidden
+        />
       </button>
 
       {open && (
         <div className="space-y-3 border-t border-border px-3 pb-3 pt-2.5 text-sm">
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
             <dt className="text-muted-foreground">Sent</dt>
-            <dd>{when(req.created_at)}{req.sent_status === "failed" && <span className="mt-0.5 block text-destructive">{formatDeliveryError(req.sent_error)}</span>}</dd>
+            <dd className="min-w-0 [overflow-wrap:anywhere]">
+              {when(req.created_at) || "—"}
+              {req.sent_status === "failed" && (
+                <span className="mt-0.5 block text-destructive">{formatDeliveryError(req.sent_error)}</span>
+              )}
+            </dd>
             <dt className="text-muted-foreground">Opened</dt>
-            <dd>{req.open_count ? `${req.open_count} ${req.open_count === 1 ? "time" : "times"}, last ${when(req.last_opened_at)}` : "Not yet"}</dd>
+            <dd className="min-w-0 [overflow-wrap:anywhere]">{req.open_count ? `${formatCount(req.open_count)} ${req.open_count === 1 ? "time" : "times"}${when(req.last_opened_at) ? `, last ${when(req.last_opened_at)}` : ""}` : "Not yet"}</dd>
             <dt className="text-muted-foreground">{req.state === "revoked" ? "Turned off" : req.state === "expired" ? "Expired" : "Expires"}</dt>
-            <dd>{req.state === "revoked" ? when(req.revoked_at) : day(req.expires_at)}</dd>
+            <dd className="min-w-0 [overflow-wrap:anywhere]">{(req.state === "revoked" ? when(req.revoked_at) : day(req.expires_at)) || "—"}</dd>
           </dl>
 
           {sent ? (
             <ul className="space-y-1">
               {req.files.map((f) => (
-                <li key={f.id} className="text-xs">
-                  <a href={`${API_BASE_URL}/request-files/${f.id}/download`} className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline">
-                    <Download className="h-3 w-3" /> {f.original_name}
+                <li key={f.id} className="min-w-0 text-xs">
+                  <a href={`${API_BASE_URL}/request-files/${f.id}/download`} title={f.original_name} className="flex max-w-full items-start gap-1.5 font-medium text-primary hover:underline">
+                    <Download className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{middleTruncate(f.original_name)}</span>
                   </a>
-                  <span className="block pl-[1.125rem] text-muted-foreground">
-                    {kb(f.size_bytes)}. {f.download_count ? `Downloaded by them ${f.download_count} ${f.download_count === 1 ? "time" : "times"}, last ${when(f.last_downloaded_at)}` : "Not downloaded by them yet"}
+                  <span className="block ps-[1.125rem] text-muted-foreground">
+                    {formatBytes(f.size_bytes)}. {f.download_count ? `Downloaded by them ${formatCount(f.download_count)} ${f.download_count === 1 ? "time" : "times"}${when(f.last_downloaded_at) ? `, last ${when(f.last_downloaded_at)}` : ""}` : "Not downloaded by them yet"}
                   </span>
                 </li>
               ))}
@@ -155,17 +198,24 @@ function RequestCard({ req, contactName, onChanged, templates, readingOn, onOpen
           ) : (
             <ul className="space-y-1.5">
               {req.items.map((item) => (
-                <li key={item.id}>
-                  <p className="flex items-center gap-1.5">
-                    {item.received_at ? <CheckCircle2 className="h-3.5 w-3.5 text-success" /> : <Circle className="h-3.5 w-3.5 text-muted-foreground" />}
-                    <span className={item.received_at ? "" : "text-muted-foreground"}>{item.name}</span>
+                <li key={item.id} className="min-w-0">
+                  <p className="flex items-start gap-1.5">
+                    {item.received_at ? <CheckCircle2 className="mt-[0.2rem] h-3.5 w-3.5 shrink-0 text-success" /> : <Circle className="mt-[0.2rem] h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+                    <span className={`min-w-0 [overflow-wrap:anywhere] ${item.received_at ? "" : "text-muted-foreground"}`}>{item.name}</span>
                   </p>
-                  {item.files.map((f) => (
-                    <a key={f.id} href={`${API_BASE_URL}/request-files/${f.id}/download`} onClick={() => setTimeout(onChanged, 1500)}
-                      className="ml-5 mt-0.5 flex items-center gap-1.5 text-xs text-primary hover:underline">
-                      <Download className="h-3 w-3" /> {f.original_name} <span className="text-muted-foreground">({kb(f.size_bytes)}, {when(f.uploaded_at)})</span>
-                    </a>
-                  ))}
+                  {item.files.map((f) => {
+                    const uploaded = when(f.uploaded_at);
+                    return (
+                      <a key={f.id} href={`${API_BASE_URL}/request-files/${f.id}/download`} title={f.original_name} onClick={() => setTimeout(onChanged, 1500)}
+                        className="ms-5 mt-0.5 flex max-w-full items-start gap-1.5 text-xs text-primary hover:underline">
+                        <Download className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                          {middleTruncate(f.original_name)}{" "}
+                          <span className="whitespace-nowrap text-muted-foreground">({formatBytes(f.size_bytes)}{uploaded ? `, ${uploaded}` : ""})</span>
+                        </span>
+                      </a>
+                    );
+                  })}
                   <ReadingStatus item={item} templates={templates} readingOn={readingOn} onOpen={onOpenReading} onChanged={onChanged} />
                 </li>
               ))}
@@ -174,8 +224,15 @@ function RequestCard({ req, contactName, onChanged, templates, readingOn, onOpen
 
           <div className="flex flex-wrap gap-1">
             {live && (
-              <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => navigator.clipboard.writeText(req.link).then(() => toast.success("Link copied"))}>
-                <Copy className="h-3.5 w-3.5" /> Copy link
+              <Button size="sm" variant="ghost" className="h-7 px-2" onClick={copyLink}>
+                <span className="relative h-3.5 w-3.5 shrink-0" aria-hidden>
+                  <Copy className={`absolute inset-0 h-3.5 w-3.5 transition-[opacity,transform,filter] duration-150 ease-[var(--ease-out)] ${copied ? "scale-75 opacity-0 blur-[2px]" : "scale-100 opacity-100 blur-0"}`} />
+                  <Check className={`absolute inset-0 h-3.5 w-3.5 text-success transition-[opacity,transform,filter] duration-150 ease-[var(--ease-out)] ${copied ? "scale-100 opacity-100 blur-0" : "scale-75 opacity-0 blur-[2px]"}`} />
+                </span>
+                <span className="inline-grid">
+                  <span className={`col-start-1 row-start-1 transition-[opacity,filter] duration-150 ease-[var(--ease-out)] ${copied ? "opacity-0 blur-[2px]" : "opacity-100 blur-0"}`}>Copy link</span>
+                  <span className={`col-start-1 row-start-1 text-success transition-[opacity,filter] duration-150 ease-[var(--ease-out)] ${copied ? "opacity-100 blur-0" : "opacity-0 blur-[2px]"}`} aria-live="polite">{copied ? "Copied" : ""}</span>
+                </span>
               </Button>
             )}
             {req.state !== "revoked" && (
@@ -184,11 +241,7 @@ function RequestCard({ req, contactName, onChanged, templates, readingOn, onOpen
               </Button>
             )}
             {req.state !== "revoked" && (
-              <Button size="sm" variant="ghost" className="h-7 px-2 text-destructive hover:text-destructive" onClick={() => {
-                if (window.confirm("Turn off this link? It stops working right away and can't be turned back on. You can send a new one.")) {
-                  act(`/file-requests/${req.id}/revoke`, null, "Link turned off");
-                }
-              }}>
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-destructive hover:text-destructive" onClick={() => setConfirmRevoke(true)}>
                 <Ban className="h-3.5 w-3.5" /> Turn off link
               </Button>
             )}
@@ -210,6 +263,22 @@ function RequestCard({ req, contactName, onChanged, templates, readingOn, onOpen
           )}
         </div>
       )}
+      <Dialog open={confirmRevoke} onOpenChange={(o) => !revoking && setConfirmRevoke(o)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Turn off this link?</DialogTitle>
+            <DialogDescription>
+              It stops working right away and can't be turned back on. You can still send a new one.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={revoking} onClick={() => setConfirmRevoke(false)}>Cancel</Button>
+            <Button variant="destructive" disabled={revoking} onClick={revokeLink}>
+              {revoking && <Loader2 className="h-4 w-4 animate-spin" />} Turn off link
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </li>
   );
 }

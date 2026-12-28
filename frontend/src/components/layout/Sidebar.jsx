@@ -110,7 +110,7 @@ export default function Sidebar({ onNavigate, collapsed = false }) {
   };
 
   return (
-    <aside className={`flex h-full flex-col border-r border-border bg-card text-foreground transition-[width] duration-150 ${collapsed ? "w-16" : "w-60"}`}>
+    <aside className={`flex h-full flex-col border-r border-border bg-card text-foreground ${collapsed ? "w-16" : "w-60"}`}>
       {!isStaff && <div className="pt-4" />}
       {isStaff && (
         <div className={`pb-4 pt-4 ${collapsed ? "px-2" : "px-3"}`}>

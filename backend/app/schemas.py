@@ -893,18 +893,18 @@ class BridgeLead(BaseModel):
     """One lead as dssc.GetLeads returns it."""
     serial: int
     lead_number: str = Field(min_length=1, max_length=50)
-    lead_type: Optional[str] = None
-    status: Optional[str] = None
-    current_status: Optional[str] = None
+    lead_type: Optional[str] = Field(default=None, max_length=100)
+    status: Optional[str] = Field(default=None, max_length=100)
+    current_status: Optional[str] = Field(default=None, max_length=200)
     security_level: Optional[int] = None
-    assigned_login: Optional[str] = None
-    assigned_name: Optional[str] = None
-    assigned_email: Optional[str] = None
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
-    phone: Optional[str] = None
-    email: Optional[str] = None
-    language: Optional[str] = None
+    assigned_login: Optional[str] = Field(default=None, max_length=100)
+    assigned_name: Optional[str] = Field(default=None, max_length=200)
+    assigned_email: Optional[str] = Field(default=None, max_length=255)
+    first_name: Optional[str] = Field(default=None, max_length=100)
+    last_name: Optional[str] = Field(default=None, max_length=100)
+    phone: Optional[str] = Field(default=None, max_length=40)
+    email: Optional[str] = Field(default=None, max_length=255)
+    language: Optional[str] = Field(default=None, max_length=100)
 
 
 class BridgeLeadBatch(BaseModel):

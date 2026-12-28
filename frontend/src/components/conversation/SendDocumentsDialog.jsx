@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiFetch } from "@/lib/api";
+import { formatBytes } from "@/lib/format";
 import { useUser } from "@/lib/UserContext";
 import { buildClientText } from "@/lib/texting";
 
@@ -22,7 +23,6 @@ import { buildClientText } from "@/lib/texting";
 const MAX_MB = 50;
 const selectClass =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50";
-const sizeOf = (n) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 export default function SendDocumentsDialog({ open, conversationId, contactName, onClose, onSent }) {
   const { user } = useUser();
@@ -89,7 +89,7 @@ export default function SendDocumentsDialog({ open, conversationId, contactName,
                   <li key={`${f.name}-${f.size}`} className="flex items-center gap-2 px-3 py-2 text-sm">
                     <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                    <span className="text-xs text-muted-foreground tabular">{sizeOf(f.size)}</span>
+                    <span className="text-xs text-muted-foreground tabular">{formatBytes(f.size)}</span>
                     <button type="button" onClick={() => setFiles((prev) => prev.filter((p) => p !== f))} aria-label={`Remove ${f.name}`} className="rounded p-0.5 hover:bg-muted">
                       <X className="h-3.5 w-3.5" />
                     </button>
