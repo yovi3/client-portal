@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from .. import database, models, schemas, crud
 from ..deps import get_current_user
-from .utils import PERSONNEL_ROLES, require_role, require_admin_user
+from .utils import PERSONNEL_ROLES, require_role, require_admin_user, revoke_all_user_sessions
 
 
 router = APIRouter(tags=["users"])
@@ -188,6 +188,8 @@ def update_user_role_route(
     )
     if not updated_user:
         raise HTTPException(status_code=404, detail="User not found")
+    # Force immediate re-auth so the user's new role takes effect and old privileges end at once.
+    revoke_all_user_sessions(db, user_id)
     return updated_user
 
 

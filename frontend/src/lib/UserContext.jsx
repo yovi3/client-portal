@@ -47,13 +47,23 @@ export function UserProvider({ children }) {
     setUser(null);
   }, []);
 
+  const logoutAll = useCallback(async () => {
+    try {
+      await apiFetch("/auth/logout-all", { method: "POST" });
+    } catch {
+      // Best-effort logout everywhere
+    }
+    clearStoredUser();
+    setUser(null);
+  }, []);
+
   const updateUser = useCallback((newUser) => {
     setStoredUser(newUser);
     setUser(newUser);
   }, []);
 
   return (
-    <UserContext.Provider value={{ user, loading, logout, updateUser }}>
+    <UserContext.Provider value={{ user, loading, logout, logoutAll, updateUser }}>
       {children}
     </UserContext.Provider>
   );

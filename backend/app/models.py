@@ -112,6 +112,30 @@ class RolePermission(Base):
     created_at = Column(DateTime, server_default=func.now(), nullable=False)
 
 
+class UserSession(Base):
+    """One signed-in browser session, backed by a rotating HttpOnly refresh cookie.
+
+    Keeps short-lived access JWTs (30 min) refreshed while someone is actively using
+    the portal, logs out idle desks after SESSION_IDLE_MINUTES, caps every sign-in at
+    SESSION_MAX_HOURS, and makes sign-out revocable on the server.
+    """
+    __tablename__ = "user_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    # Previous rotated token accepted briefly (30 s) so two browser tabs refreshing
+    # at the same instant don't sign each other out.
+    previous_token_hash = Column(String(64), nullable=True, index=True)
+    previous_token_grace_until = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.timezone.utc), nullable=False)
+    last_seen_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.timezone.utc), nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    revoked_at = Column(DateTime, nullable=True)
+
+    user = relationship("User")
+
+
 class Invite(Base):
     __tablename__ = "invites"
 

@@ -44,6 +44,7 @@ from twilio.request_validator import RequestValidator  # noqa: E402
 
 from app import auth, models  # noqa: E402
 from app.services import document_templates  # noqa: E402
+from app.services.rate_limit import login_limiter, refresh_limiter  # noqa: E402
 from app.database import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -53,6 +54,8 @@ PASSWORD = "test-password-1"
 @pytest.fixture(autouse=True)
 def fresh_database():
     """Every test starts with an empty database and two people: a staff member and a client."""
+    login_limiter.clear()
+    refresh_limiter.clear()
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()

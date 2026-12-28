@@ -10,7 +10,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { useUser } from "@/lib/UserContext";
 
 export default function LoginPage() {
-  const [formData, setFormData] = useState({ email: "", password: "", remember: false });
+  const [formData, setFormData] = useState({ email: "", password: "" });
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -147,22 +147,6 @@ export default function LoginPage() {
                 {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
               </div>
 
-              <div className="flex items-center justify-between text-sm">
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    name="remember"
-                    checked={formData.remember}
-                    onChange={handleChange}
-                    className="rounded border-input accent-primary"
-                  />
-                  <span className="text-muted-foreground">Remember me</span>
-                </label>
-                <a href="/forgot-password" className="text-primary hover:underline text-xs">
-                  Forgot password?
-                </a>
-              </div>
-
               <Button
                 type="submit"
                 disabled={isLoading}
@@ -177,14 +161,8 @@ export default function LoginPage() {
           </CardContent>
         </Card>
 
-        <p className="mt-6 text-center text-xs text-muted-foreground">Designed by Sebastian Kucik</p>
-
-        {passwordLogin && (
-          <p className="text-center text-sm text-muted-foreground mt-4">
-            Don&apos;t have an account?{" "}
-            <a href="/register" className="text-primary hover:underline font-medium">Create one</a>
-          </p>
-        )}
+        <p className="mt-4 text-center text-xs text-muted-foreground">Need help signing in? Contact your administrator.</p>
+        <p className="mt-2 text-center text-xs text-muted-foreground">Designed by Sebastian Kucik</p>
       </div>
     </div>
   );

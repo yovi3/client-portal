@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 import json
 from dotenv import load_dotenv
 
@@ -30,6 +31,9 @@ class Settings:
         self.secret_key = _get_env("SECRET_KEY", required=True)
         self.jwt_algorithm = _get_env("JWT_ALGORITHM", "HS256")
         self.access_token_expire_minutes = int(_get_env("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
+        # Sliding idle timeout (untouched browser logs out) and hard cap for one sign-in (full workday).
+        self.session_idle_minutes = int(_get_env("SESSION_IDLE_MINUTES", "60"))
+        self.session_max_hours = int(_get_env("SESSION_MAX_HOURS", "12"))
 
         # Azure AD
         self.azure_client_id = _get_env("AZURE_CLIENT_ID", required=True)
@@ -67,8 +71,9 @@ class Settings:
         self.invite_expiry_days = int(_get_env("INVITE_EXPIRY_DAYS", "7"))
         self.invite_manage_permission = _get_env("INVITE_MANAGE_PERMISSION", "invites:manage")
 
-        # Auth cookie
+        # Auth cookies
         self.auth_cookie_name = _get_env("AUTH_COOKIE_NAME", "access_token")
+        self.refresh_cookie_name = _get_env("REFRESH_COOKIE_NAME", "refresh_token")
 
         # Twilio (optional)
         self.twilio_account_sid = _get_env("TWILIO_ACCOUNT_SID")
@@ -119,6 +124,17 @@ class Settings:
             "http://localhost:3000,http://localhost:5173,http://0.0.0.0:8002,http://127.0.0.1:8002",
         )
         self.cors_allow_origins = [origin.strip() for origin in cors.split(",") if origin.strip()]
+
+        # Cookie SameSite: default to "lax" (strong CSRF defense for same-origin gateways like robo
+        # and localhost). Automatically uses "none" only in split-domain production unless overridden.
+        explicit_samesite = (_get_env("COOKIE_SAMESITE", "") or "").strip().lower()
+        if explicit_samesite in {"lax", "strict", "none"}:
+            self.cookie_samesite = explicit_samesite
+        else:
+            client_host = (urlparse(self.client_base_url).hostname or "").lower()
+            backend_host = (urlparse(self.backend_base_url).hostname or "").lower()
+            split_domain_prod = self.environment == "production" and bool(client_host and backend_host and client_host != backend_host)
+            self.cookie_samesite = "none" if split_domain_prod else "lax"
 
 
 _SETTINGS: Settings | None = None

@@ -18,7 +18,7 @@ export function PollingProvider({ children }) {
     if (!user?.id || !user?.role) return;
     if (document.visibilityState === "hidden") return;
     try {
-      const res = await apiFetch(`/users/${user.id}/status?role=${user.role}`);
+      const res = await apiFetch(`/users/${user.id}/status?role=${user.role}`, { background: true });
       if (res.status === 401 || res.status === 403) {
         if (intervalRef.current) {
           clearInterval(intervalRef.current);

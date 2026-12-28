@@ -57,7 +57,7 @@ export default function Sidebar({ onNavigate, collapsed = false }) {
     if (!isStaff) return;
     let cancelled = false;
     const refresh = () =>
-      apiFetch("/conversations/counts")
+      apiFetch("/conversations/counts", { background: true })
         .then((res) => (res.ok ? res.json() : { unassigned: 0 }))
         .then((data) => { if (!cancelled) setNeedsAssigning(data.unassigned || 0); })
         .catch(() => {});

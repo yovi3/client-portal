@@ -1,3 +1,4 @@
+import datetime
 import secrets
 import requests
 import hashlib
@@ -5,14 +6,28 @@ import base64
 import logging
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Response, Cookie
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, Cookie
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .. import auth, crud, models, schemas, database
 from ..config import get_settings
 from ..deps import get_current_user
-from .utils import set_auth_cookie, OAUTH_STATE_COOKIE, OAUTH_NONCE_COOKIE
+from ..services.rate_limit import client_ip, login_limiter, refresh_limiter
+from .utils import (
+    OAUTH_NONCE_COOKIE,
+    OAUTH_STATE_COOKIE,
+    REFRESH_GRACE_SECONDS,
+    as_utc,
+    clear_auth_cookies,
+    create_session_cookies,
+    hash_session_token,
+    revoke_all_user_sessions,
+    set_auth_cookie,
+    set_refresh_cookie,
+    utcnow,
+)
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -130,36 +145,179 @@ def auth_options():
     return {"password_login": settings.password_login_enabled, "microsoft_login": True}
 
 
+LOGIN_MAX_FAILURES = 10
+LOGIN_WINDOW_SECONDS = 15 * 60
+REFRESH_MAX_REQUESTS = 60
+REFRESH_WINDOW_SECONDS = 5 * 60
+
+
 @router.post("/login", response_model=schemas.User)
 def auth_login(
     credentials: schemas.UserLogin,
+    request: Request,
     response: Response,
     db: Session = Depends(database.get_db),
 ):
     if not settings.password_login_enabled:
         raise HTTPException(status_code=403, detail="Email and password sign-in is turned off. Use Sign in with Microsoft.")
+    ip_key = f"ip:{client_ip(request)}"
+    email_key = f"email:{(credentials.email or '').strip().lower()}"
+    wait = max(
+        login_limiter.retry_after(ip_key, LOGIN_MAX_FAILURES, LOGIN_WINDOW_SECONDS),
+        login_limiter.retry_after(email_key, LOGIN_MAX_FAILURES, LOGIN_WINDOW_SECONDS),
+    )
+    if wait:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many sign-in attempts. Wait a few minutes and try again.",
+            headers={"Retry-After": str(wait)},
+        )
     user = crud.authenticate_user(db, credentials.email, credentials.password)
     if not user:
+        login_limiter.record(ip_key, LOGIN_WINDOW_SECONDS)
+        login_limiter.record(email_key, LOGIN_WINDOW_SECONDS)
         raise HTTPException(status_code=401, detail="Invalid email or password.")
+    login_limiter.reset(email_key)
     if not user.auth_provider:
         user.auth_provider = "local"
     if not user.effective_role_source:
         user.effective_role_source = "local"
     db.commit()
     db.refresh(user)
-    set_auth_cookie(response, user)
+    create_session_cookies(response, db, user)
     return user
 
 
-@router.post("/logout")
-def auth_logout(response: Response):
-    response.delete_cookie(
-        settings.auth_cookie_name, 
-        path="/",
-        samesite="none" if settings.environment == "production" else "lax",
-        secure=True if settings.environment == "production" else settings.cookie_secure,
+class RefreshRequest(BaseModel):
+    active: bool = True
+
+
+def _unauthorized_session(detail: str) -> JSONResponse:
+    res = JSONResponse(status_code=401, content={"detail": detail})
+    clear_auth_cookies(res)
+    return res
+
+
+@router.post("/refresh")
+def auth_refresh(
+    request: Request,
+    response: Response,
+    payload: RefreshRequest | None = Body(default=None),
+    refresh_token: str | None = Cookie(None, alias=settings.refresh_cookie_name),
+    db: Session = Depends(database.get_db),
+):
+    """Issue a fresh short-lived access JWT from the HttpOnly refresh cookie.
+
+    Rotates the refresh token with a short grace window so two browser tabs refreshing
+    at the same moment don't kick each other out. Background polls pass active=false so
+    they can keep an active workday alive within SESSION_IDLE_MINUTES without resetting
+    the idle clock on an unattended workstation.
+    """
+    ip_key = f"refresh:{client_ip(request)}"
+    wait = refresh_limiter.retry_after(ip_key, REFRESH_MAX_REQUESTS, REFRESH_WINDOW_SECONDS)
+    if wait:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many session refresh requests. Try again in a moment.",
+            headers={"Retry-After": str(wait)},
+        )
+    refresh_limiter.record(ip_key, REFRESH_WINDOW_SECONDS)
+
+    if not refresh_token:
+        return _unauthorized_session("Not authenticated.")
+
+    now = utcnow()
+    token_hash = hash_session_token(refresh_token)
+    session = (
+        db.query(models.UserSession)
+        .filter(
+            (models.UserSession.token_hash == token_hash)
+            | (models.UserSession.previous_token_hash == token_hash)
+        )
+        .first()
     )
+    if not session or session.revoked_at is not None:
+        return _unauthorized_session("Session expired.")
+
+    matched_previous = session.token_hash != token_hash
+    if matched_previous:
+        grace_until = as_utc(session.previous_token_grace_until)
+        if not grace_until or now > grace_until:
+            # Reuse of an already-rotated token outside the concurrent-tab window: revoke.
+            session.revoked_at = now
+            db.commit()
+            return _unauthorized_session("Session expired.")
+
+    expires_at = as_utc(session.expires_at)
+    last_seen = as_utc(session.last_seen_at)
+    idle_limit = datetime.timedelta(minutes=settings.session_idle_minutes)
+    if now >= expires_at or (now - last_seen) > idle_limit:
+        session.revoked_at = now
+        db.commit()
+        return _unauthorized_session("Session expired.")
+
+    user = crud.get_user_by_id(db, session.user_id)
+    if not user:
+        session.revoked_at = now
+        db.commit()
+        return _unauthorized_session("User not found.")
+
+    active = payload.active if payload is not None else True
+    if matched_previous:
+        if active:
+            session.last_seen_at = now
+            db.commit()
+        # Keep the newer rotated refresh cookie written by the sibling tab intact.
+        set_auth_cookie(response, user, session_id=session.id)
+        return {"status": "ok", "expires_in": settings.access_token_expire_minutes * 60}
+
+    new_raw = secrets.token_urlsafe(48)
+    session.previous_token_hash = session.token_hash
+    session.previous_token_grace_until = now + datetime.timedelta(seconds=REFRESH_GRACE_SECONDS)
+    session.token_hash = hash_session_token(new_raw)
+    if active:
+        session.last_seen_at = now
+    db.commit()
+
+    remaining_seconds = max(1, int((expires_at - now).total_seconds()))
+    set_auth_cookie(response, user, session_id=session.id)
+    set_refresh_cookie(response, new_raw, remaining_seconds)
+    return {"status": "ok", "expires_in": settings.access_token_expire_minutes * 60}
+
+
+@router.post("/logout")
+def auth_logout(
+    response: Response,
+    refresh_token: str | None = Cookie(None, alias=settings.refresh_cookie_name),
+    db: Session = Depends(database.get_db),
+):
+    if refresh_token:
+        token_hash = hash_session_token(refresh_token)
+        session = (
+            db.query(models.UserSession)
+            .filter(
+                (models.UserSession.token_hash == token_hash)
+                | (models.UserSession.previous_token_hash == token_hash)
+            )
+            .first()
+        )
+        if session and session.revoked_at is None:
+            session.revoked_at = utcnow()
+            db.commit()
+    clear_auth_cookies(response)
     return {"status": "ok"}
+
+
+@router.post("/logout-all")
+def auth_logout_all(
+    response: Response,
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Revoke every active browser session for the signed-in user."""
+    revoked = revoke_all_user_sessions(db, current_user.id)
+    clear_auth_cookies(response)
+    return {"status": "ok", "revoked": revoked}
 
 
 @router.get("/me", response_model=schemas.User)
@@ -324,7 +482,7 @@ def azure_callback(
         )
 
         response = RedirectResponse(url=settings.azure_post_login_redirect_url)
-        set_auth_cookie(response, user)
+        create_session_cookies(response, db, user)
         response.delete_cookie(OAUTH_STATE_COOKIE, path="/")
         response.delete_cookie(OAUTH_NONCE_COOKIE, path="/")
         response.delete_cookie(OAUTH_VERIFIER_COOKIE, path="/")

@@ -1634,9 +1634,10 @@ def update_client(db: Session, client_id: int, client_update: schemas.ClientUpda
     return user
 
 def delete_user(db: Session, user_id: int):
-    """Deletes a user and their profile."""
+    """Deletes a user, their sessions, and their profile."""
     user = get_user_by_id(db, user_id)
     if user:
+        db.query(models.UserSession).filter(models.UserSession.user_id == user_id).delete(synchronize_session=False)
         db.delete(user)
         db.commit()
         return True

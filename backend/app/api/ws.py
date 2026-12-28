@@ -5,11 +5,41 @@ from typing import Dict, List
 from .. import database, schemas, crud, auth, models
 from ..services import conversations, texting
 from ..config import get_settings
-from .utils import ensure_case_access, PERSONNEL_ROLES
+from .utils import ensure_case_access, is_allowed_origin, is_session_active, PERSONNEL_ROLES
 
 
 router = APIRouter(tags=["ws"])
 settings = get_settings()
+
+
+def _user_from_ws(websocket: WebSocket, db: Session):
+    """Authenticate a WebSocket and reject cross-site handshakes (CSWSH)."""
+    origin = websocket.headers.get("origin")
+    if origin and not is_allowed_origin(
+        origin,
+        host=websocket.headers.get("host"),
+        forwarded_host=websocket.headers.get("x-forwarded-host"),
+        scheme="https" if websocket.url.scheme == "wss" else "http",
+    ):
+        return None
+    sec_fetch_site = (websocket.headers.get("sec-fetch-site") or "").strip().lower()
+    if sec_fetch_site == "cross-site" and not origin:
+        return None
+    token = websocket.cookies.get(settings.auth_cookie_name)
+    if not token:
+        return None
+    try:
+        payload = auth.decode_access_token(token)
+        user_id = int(payload.get("sub"))
+    except Exception:
+        return None
+    user = crud.get_user_by_id(db, user_id)
+    if not user:
+        return None
+    sid = payload.get("sid")
+    if sid is not None and not is_session_active(db, int(sid), user.id):
+        return None
+    return user
 
 
 class ConnectionManager:
@@ -52,22 +82,11 @@ async def websocket_dm_endpoint(
     other_user_id: int,
     db: Session = Depends(get_ws_db),
 ):
-    token = websocket.cookies.get(settings.auth_cookie_name)
-    if not token:
-        await websocket.close(code=1008)
-        return
-
-    try:
-        payload = auth.decode_access_token(token)
-        user_id = int(payload.get("sub"))
-    except Exception:
-        await websocket.close(code=1008)
-        return
-
-    user = crud.get_user_by_id(db, user_id)
+    user = _user_from_ws(websocket, db)
     if not user:
         await websocket.close(code=1008)
         return
+    user_id = user.id
 
     room = f"dm_{min(user_id, other_user_id)}_{max(user_id, other_user_id)}"
     await manager.connect(websocket, room)
@@ -95,19 +114,7 @@ async def websocket_endpoint(
     case_id: int,
     db: Session = Depends(get_ws_db),
 ):
-    token = websocket.cookies.get(settings.auth_cookie_name)
-    if not token:
-        await websocket.close(code=1008)
-        return
-
-    try:
-        payload = auth.decode_access_token(token)
-        user_id = int(payload.get("sub"))
-    except Exception:
-        await websocket.close(code=1008)
-        return
-
-    user = crud.get_user_by_id(db, user_id)
+    user = _user_from_ws(websocket, db)
     if not user:
         await websocket.close(code=1008)
         return
@@ -165,14 +172,7 @@ STAFF_ACTIVITY_ROOM = "staff_activity"
 
 
 def _staff_from_cookie(websocket: WebSocket, db: Session):
-    token = websocket.cookies.get(settings.auth_cookie_name)
-    if not token:
-        return None
-    try:
-        user_id = int(auth.decode_access_token(token).get("sub"))
-    except Exception:
-        return None
-    user = crud.get_user_by_id(db, user_id)
+    user = _user_from_ws(websocket, db)
     return user if user and user.role in PERSONNEL_ROLES else None
 
 

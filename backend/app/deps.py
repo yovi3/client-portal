@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from jose import JWTError
 
 from . import database, crud
+from .api.utils import is_session_active
 from .auth import decode_access_token
 from .config import get_settings
 
@@ -33,6 +34,9 @@ def get_current_user(
         user = crud.get_user_by_id(db, int(user_id))
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
+        sid = payload.get("sid")
+        if sid is not None and not is_session_active(db, int(sid), user.id):
+            raise HTTPException(status_code=401, detail="Session expired")
         return user
-    except JWTError:
+    except (JWTError, ValueError, TypeError):
         raise HTTPException(status_code=401, detail="Invalid token")

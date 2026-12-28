@@ -22,7 +22,7 @@ import { getInitials } from "@/lib/format";
 // The navy top bar: menu toggle and firm mark on the left; notifications and the
 // signed-in person's menu (Settings, Sign out) on the right.
 export default function Header({ mobileMenuTrigger, sidebarCollapsed, onToggleSidebar }) {
-  const { user, logout } = useUser();
+  const { user, logout, logoutAll } = useUser();
   const { notifications, unreadCount, refetch } = usePolling();
   
   const navigate = useNavigate();
@@ -157,7 +157,9 @@ export default function Header({ mobileMenuTrigger, sidebarCollapsed, onToggleSi
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => navigate("/settings")}><Settings className="h-4 w-4" /> Settings</DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={async () => { await logout(); navigate("/login"); }}><LogOut className="h-4 w-4" /> Sign out</DropdownMenuItem>
+              <DropdownMenuItem onSelect={async () => { await logoutAll(); navigate("/login"); }}><LogOut className="h-4 w-4" /> Sign out all devices</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
